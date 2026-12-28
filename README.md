@@ -59,6 +59,8 @@ python3 firmware/tools/usb_bridge.py --port /dev/ttyUSB1
 
 Then turn on *Settings → System → Klipper over USB*. The display restarts with Wi-Fi off. Check the port carefully, because your printer's main board may also appear as `/dev/ttyUSB*`. The names in `/dev/serial/by-path/` do not change after a restart.
 
+**If your printer board also uses a CH340** (common on Creality boards), both devices share the name in `/dev/serial/by-id/`, and Klipper may open the display instead of the printer. This happens even when the USB cable only powers the display. Set `serial:` under `[mcu]` in `printer.cfg` to the printer's name from `/dev/serial/by-path/` and leave both cables in the same USB ports.
+
 To start the bridge at boot, save this as `/etc/systemd/system/kliptile.service` with your own user, paths and port, then run `sudo systemctl enable --now kliptile`:
 
 ```ini
