@@ -92,4 +92,5 @@ void app_printer_use(int i);
 bool app_host(PrinterCfg &p, const char *t);            // rozebere "adresa[:port]"
 bool app_usb(); void app_usb_set(bool on);             // Klipper pres USB misto Wi-Fi
 void app_ota(bool on);
+bool app_low();                                        // malo pameti na dalsi stranku
 void app_beep();                                       // ukazka zvuku

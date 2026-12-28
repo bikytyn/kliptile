@@ -1,3 +1,4 @@
+#include <esp_task_wdt.h>
 #include <Arduino.h>
 #include <WiFi.h>
 #define LGFX_USE_V1
@@ -74,6 +75,7 @@ static void play(const Note *n) {
 }
 static void sndClick() { if (prefs.click && !note) play(S_CLICK); }
 void app_beep() { play(S_DONE); }
+bool app_low() { return ESP.getMaxAllocHeap() < 22000; }
 static void sndTick(const State &s) {
   while (note && millis() - noteT >= note->ms) { noteT += note->ms; note++; if (!note->ms) { note = nullptr; tone(0); } else tone(note->f); }
   static uint8_t ps = 255, lk = 255; static bool heat = false, hot = false; static const Note *rep = nullptr; static uint32_t repT, since, per;
@@ -130,7 +132,7 @@ static void serialCmd(char *s) {
     lcd.waitDMA(); t = (micros() - t) / max(n, 1); Serial.printf("posun: %u us na snimek = %.1f sn/s, nejhorsi %u us (%d)\n", t, 1e6 / t, mx, n); lv_obj_scroll_to_y(o, 0, LV_ANIM_OFF);
   }
   else if (!strncmp(s, "swipe", 5)) { swX = s[5] ? atoi(s + 5) : 264; frT = frN = frSum = frMax = frBig = 0; swT = millis(); }   // umely tah na dane pozici x
-  else if (!strcmp(s, "stat")) { State q; net_get(q); Serial.printf("wifi %d rssi %d ip %s link %d ps %d file %s pr %.3f noz %.1f bed %.1f files %d thumb %d zasobnik %u heap %u min %u blok %u rot %d inv %d zasoba %u/%u\n", WiFi.status(), WiFi.RSSI(), WiFi.localIP().toString().c_str(), q.link, q.ps, q.file, q.progress, q.noz, q.bed, q.nfiles, thumbState, uxTaskGetStackHighWaterMark(nullptr), ESP.getFreeHeap(), ESP.getMinFreeHeap(), ESP.getMaxAllocHeap(), prefs.rot, cfg.inv, memHit, memMiss); }
+  else if (!strcmp(s, "stat")) { State q; net_get(q); Serial.printf("wifi %d rssi %d ip %s link %d ps %d file %s pr %.3f noz %.1f bed %.1f files %d thumb %d zasobnik %u heap %u min %u blok %u rot %d inv %d zasoba %u/%u start %d\n", WiFi.status(), WiFi.RSSI(), WiFi.localIP().toString().c_str(), q.link, q.ps, q.file, q.progress, q.noz, q.bed, q.nfiles, thumbState, uxTaskGetStackHighWaterMark(nullptr), ESP.getFreeHeap(), ESP.getMinFreeHeap(), ESP.getMaxAllocHeap(), prefs.rot, cfg.inv, memHit, memMiss, esp_reset_reason()); }
   else if (!strncmp(s, "wifi ", 5)) { char *p = strchr(s + 5, '|'); if (p) { *p++ = 0; strlcpy(cfg.ssid, s + 5, 33); strlcpy(cfg.pass, p, 65); cfg_save(); ESP.restart(); } }
   else if (!strncmp(s, "host ", 5)) { PrinterCfg p = cfg.prn[cfg.act]; if (app_host(p, s + 5)) app_printer_set(cfg.act, p); }
   else if (!strncmp(s, "name ", 5)) { PrinterCfg p = cfg.prn[cfg.act]; strlcpy(p.name, s + 5, sizeof p.name); app_printer_set(cfg.act, p); }
@@ -147,6 +149,7 @@ static void serialCmd(char *s) {
   else if (!strncmp(s, "off ", 4)) { prefs.off = constrain(atoi(s + 4), 0, (int)sizeof OFF_MIN - 1); app_prefs(); }   // index do OFF_MIN
   else if (!strcmp(s, "ota")) { app_ota(true); State *q = new State; ota_state(*q); Serial.printf("ota %d kod %04d\n", q->ota, q->otaCode); delete q; }
   else if (!strcmp(s, "nahled")) reThumb = true;
+  else if (!strcmp(s, "hang")) for (;;) {}              // zkouska hlidaciho casovace
   else if (!strcmp(s, "rot")) { prefs.rot = !prefs.rot; app_prefs(); }
   else if (!strcmp(s, "inv")) { cfg.inv = !cfg.inv; cfg_save(); ESP.restart(); }
 }
@@ -162,23 +165,27 @@ void setup() {
   lv_indev_t *in = lv_indev_create(); lv_indev_set_type(in, LV_INDEV_TYPE_POINTER); lv_indev_set_read_cb(in, touchRead);
   lv_indev_set_long_press_time(in, 600); lv_timer_set_period(lv_indev_get_read_timer(in), 12);
   Serial.printf("halda pred UI %u\n", ESP.getFreeHeap()); ui_init(); Serial.printf("po UI %u\n", ESP.getFreeHeap()); net_start(); Serial.printf("po siti %u\n", ESP.getFreeHeap()); static State s; net_get(s); ui_update(s); lv_refr_now(nullptr); lastTouch = millis(); ledInit();
+  esp_task_wdt_init(15, true); enableLoopWDT();      // kdyby se smycka presto zastavila, displej se sam restartuje
 }
 void loop() {
-  static uint32_t tu = 0; static State s; static uint8_t ths = 0; static char line[128]; static int n = 0;
+  static uint32_t tu = 0; static State s; static uint32_t pre = 0; static uint8_t ths = 0; static char line[128]; static int n = 0;
   while (Serial.available()) { char c = Serial.read(); if (cfg.usb && usb_rx(c)) continue; if (c == '\n') { line[n] = 0; n = 0; serialCmd(line); } else if (c != '\r' && n < 127) line[n++] = c; }
   if (thumbState == 1) { ui_set_thumb(nullptr); lv_refr_now(nullptr); thumbState = 2; ths = 0; }
   if (thumbState == 3 && ths != 3) { ui_set_thumb(&thumbImg); ths = 3; } else if (thumbState == 0 && ths == 3) { ui_set_thumb(nullptr); ths = 0; }
   bool moving = lv_indev_get_scroll_obj(lv_indev_get_next(nullptr)) || swT;      // behem posouvani se udaje obnovuji mene, at to necuka
   if (millis() - tu > (moving ? 1500 : 200)) {
-    tu = millis(); net_get(s); s.light = light; ui_update(s); char t[80]; bool e; if (net_toast(t, sizeof t, e)) { ui_toast(t, e); Serial.printf("hlaska: %s\n", t); }
+    tu = millis(); if (!wantMem && ESP.getMaxAllocHeap() < 12000) { ui_trim(); pre = millis() + 30000; } net_get(s); s.light = light; ui_update(s); char t[80]; bool e; if (net_toast(t, sizeof t, e)) { ui_toast(t, e); Serial.printf("hlaska: %s\n", t); }
   }
   prefsTick(); if (!moving) lightTick(s); ledTick(s); sndTick(s); ota_tick();
-  static uint32_t pre = 0; static uint8_t *tmp = nullptr; static constexpr size_t TB = 480 * 4 * 2;
+  static uint8_t *tmp = nullptr; static constexpr size_t TB = 480 * 4 * 2;
   if (wantMem == 1) {            // pujc velky buffer dekoderu, kresli se zatim pres maly
-    if (!tmp) { ui_trim(); while (!(tmp = (uint8_t *)heap_caps_malloc(TB * 2, MALLOC_CAP_DMA))) delay(10); lcd.waitDMA(); lv_display_set_buffers(lv_display_get_default(), tmp, tmp + TB, TB, LV_DISPLAY_RENDER_MODE_PARTIAL); }
-    wantMem = 2;
+    if (!tmp) {                  // kdyz neni dost souvisle pameti, staci i jediny radek; nikdy tu necekat, jinak zamrzne obrazovka
+      ui_trim(); size_t b = TB; while (b >= 960 && !(tmp = (uint8_t *)heap_caps_malloc(b * 2, MALLOC_CAP_DMA))) b /= 2;
+      if (tmp) { lcd.waitDMA(); lv_display_set_buffers(lv_display_get_default(), tmp, tmp + b, b, LV_DISPLAY_RENDER_MODE_PARTIAL); }
+    }
+    if (tmp) wantMem = 2;        // jinak to zkusi pristi pruchod smyckou
   } else if (!wantMem && tmp) { lcd.waitDMA(); lv_display_set_buffers(lv_display_get_default(), bigBuf, bigBuf + 16384, BUF, LV_DISPLAY_RENDER_MODE_PARTIAL); free(tmp); tmp = nullptr; }
 
-  if (!wantMem && !s.ota && s.link == LINK_OK && millis() > 5000 && millis() - lastTouch > 1500 && millis() - pre > 400) { pre = millis(); if (ESP.getMaxAllocHeap() > 24000) ui_prebuild(); }
+  if (!wantMem && !s.ota && s.link == LINK_OK && millis() > 5000 && millis() - lastTouch > 1500 && (int32_t)(millis() - pre) > 400) { pre = millis(); if (ESP.getMaxAllocHeap() > 24000) ui_prebuild(); }
   uint32_t w = lv_timer_handler(); delay(w > 5 ? 5 : w < 1 ? 1 : w);
 }

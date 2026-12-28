@@ -16,7 +16,7 @@ const PrinterCfg &app_printer(int i) { return prn[i]; } int app_printer_cur() { 
 void app_printer_set(int i, const PrinterCfg &p) { prn[i] = p; printf("  tiskarna %d '%s' %s:%d klic %d\n", i, p.name, p.host, p.port, (int)strlen(p.key)); }
 void app_printer_use(int i) { act = i; printf("  pouzit %d\n", i); }
 bool app_host(PrinterCfg &p, const char *t) { snprintf(p.host, sizeof p.host, "%s", t); p.port = 7125; char *c = strchr(p.host, ':'); if (c) { *c = 0; p.port = atoi(c + 1); } return true; }
-bool app_usb() { return usb; } void app_usb_set(bool on) { usb = on; } void app_ota(bool on) { printf("  ota %d\n", on); } void app_beep() { puts("  pip"); }
+bool app_usb() { return usb; } void app_usb_set(bool on) { usb = on; } void app_ota(bool on) { printf("  ota %d\n", on); } void app_beep() { puts("  pip"); } bool app_low() { return false; }
 static void run(int ms) { for (int i = 0; i < ms; i += 5) { now += 5; lv_timer_handler(); } }
 static void tap(int x, int y) { printf("tap %d,%d\n", x, y); px = x; py = y; pr = true; run(80); pr = false; run(80); }
 static int nav(int i) { return 5 + i * 52 + 26; }

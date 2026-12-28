@@ -7,6 +7,8 @@
 #endif
 #if defined(ESP_PLATFORM)
 #define LV_USE_STDLIB_MALLOC LV_STDLIB_CUSTOM   /* mem.cpp */
+#define LV_ASSERT_HANDLER_INCLUDE <stdlib.h>
+#define LV_ASSERT_HANDLER abort();              /* restart instead of the default endless loop */
 #else
 #define LV_USE_STDLIB_MALLOC LV_STDLIB_CLIB
 #endif

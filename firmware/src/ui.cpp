@@ -197,7 +197,7 @@ static void pageBuild(int p); static void pageUpd(int p); static void setHome();
 static void navCb(lv_event_t *e) { int p = (int)(intptr_t)lv_event_get_user_data(e); if (p == 5 && cur == 5) setHome(); ui_show(p); }
 void ui_show(int p) {
   if (p != cur) {
-    cur = p; if (!built[p]) pageBuild(p); else pageUpd(p); if (p == 3) app_action(ACT_REFRESH_FILES); if (p == 4) app_action(ACT_REFRESH_MACROS);  moved = true;
+    cur = p; if (!built[p]) { if (app_low()) ui_trim(); pageBuild(p); } else pageUpd(p); if (p == 3) app_action(ACT_REFRESH_FILES); if (p == 4) app_action(ACT_REFRESH_MACROS);  moved = true;
   }
   for (int i = 0; i < NP; i++) { show(pages[i], i == p); fg(navIc[i], i == p ? ACC : MUT); }
   if (moved) {
