@@ -74,12 +74,12 @@ static const int CH = H - TOP - PAD;            // vyska obsahu
 
 static State S;
 Prefs prefs;
-static const int NP = 6, NSTEP = 52, NSEL = 46;   // zalozky
+static const int NP = 6, NSTEP = 52, NSEL = 44;   // zalozky
 static bool first = true;
 
 // ---- stavebni prvky ---------------------------------------------------------
 // Styly jsou sdilene: kazdy prvek s vlastni kopii stal na desce desitky kB RAM.
-static const char KP = 0; struct Sty { uint32_t key; const void *f; lv_style_t st; Sty *next; };
+static const char KP = 0, KG = 0; struct Sty { uint32_t key; const void *f; lv_style_t st; Sty *next; };
 static lv_style_t *shared(uint32_t key, const void *f, bool &fresh) {
   static Sty *head = nullptr; for (Sty *s = head; s; s = s->next) if (s->key == key && s->f == f) { fresh = false; return &s->st; }
   Sty *s = new Sty; s->key = key; s->f = f; lv_style_init(&s->st); s->next = head; head = s; fresh = true; return &s->st;
@@ -202,7 +202,7 @@ void ui_show(int p) {
   for (int i = 0; i < NP; i++) { show(pages[i], i == p); fg(navIc[i], i == p ? ACC : MUT); }
   if (moved) {
     moved = false; lv_anim_t a; lv_anim_init(&a); lv_anim_set_var(&a, navSel);
-    lv_anim_set_values(&a, lv_obj_get_y(navSel), 8 + p * NSTEP); lv_anim_set_duration(&a, 160);
+    lv_anim_set_values(&a, lv_obj_get_y(navSel), 5 + (NSTEP - NSEL) / 2 + p * NSTEP); lv_anim_set_duration(&a, 160);
     lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
     lv_anim_set_exec_cb(&a, [](void *o, int32_t v) { lv_obj_set_y((lv_obj_t *)o, v); });
     lv_anim_start(&a);
@@ -215,19 +215,19 @@ static void estopCb(lv_event_t *e) {                // nouzove zastaveni az po p
 static lv_obj_t *hTitle, *hPill, *hPillTx, *hClock, *hWifi;
 static void buildFrame(lv_obj_t *scr) {
   lv_obj_t *n = box(scr, 0, 0, NAV - 8, H, CARD, 0);
-  navSel = box(n, 5, 8, 42, NSEL, ACCD);
+  navSel = box(n, (NAV - 8 - NSEL) / 2, 5 + (NSTEP - NSEL) / 2, NSEL, NSEL, ACCD);
   const char *ic[] = {I_HOME, I_MOVE, I_TEMP, I_FOLDER, I_MACRO, I_COG};
   for (int i = 0; i < NP; i++) {
     lv_obj_t *b = group(n, 0, 5 + i * NSTEP, NAV - 8, NSTEP);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE); lv_obj_add_event_cb(b, navCb, LV_EVENT_PRESSED, (void *)(intptr_t)i);
     navIc[i] = label(b, &ic26, i ? MUT : ACC, ic[i]); lv_obj_center(navIc[i]);
   }
-  hTitle = label(scr, &f16, TXT, ""); lv_obj_set_pos(hTitle, NAV + 2, 8); lv_obj_set_height(hTitle, 20);
+  hTitle = label(scr, &f16, TXT, ""); lv_obj_set_pos(hTitle, NAV + 2, 8); lv_obj_set_height(hTitle, 20); lv_obj_set_style_max_width(hTitle, 118, 0); lv_label_set_long_mode(hTitle, LV_LABEL_LONG_DOT);
   hPill = box(scr, NAV + 100, 6, LV_SIZE_CONTENT, 22, CARD2, 11);
   lv_obj_set_style_pad_hor(hPill, 10, 0); hPillTx = label(hPill, &f12, MUT, "…"); lv_obj_align(hPillTx, LV_ALIGN_LEFT_MID, 0, 0);
   hClock = label(scr, &f14, MUT, ""); lv_obj_align(hClock, LV_ALIGN_TOP_RIGHT, -PAD, 9);
   hWifi = label(scr, &ic18, MUT, I_WIFI); lv_obj_align(hWifi, LV_ALIGN_TOP_RIGHT, -PAD - 46, 8);
-  hStop = ibtn(scr, W - PAD - 118, 2, 46, 29, BG, 0xFF8A8A, I_ESTOP, "", nullptr); lv_obj_delete(hStop.tx); lv_obj_set_ext_click_area(hStop.o, 6);
+  hStop = ibtn(scr, W - PAD - 126, 3, 48, 27, REDD, 0xFF8A8A, I_ESTOP, "", nullptr); lv_obj_delete(hStop.tx); lv_obj_set_style_radius(hStop.o, 9, 0); lv_obj_set_ext_click_area(hStop.o, 4);
   lv_obj_add_event_cb(hStop.o, estopCb, LV_EVENT_SHORT_CLICKED, nullptr); lv_obj_add_event_cb(hStop.o, estopCb, LV_EVENT_LONG_PRESSED, (void *)1);
 }
 
@@ -492,12 +492,14 @@ static void updFiles() {
 
 // ---- makra ------------------------------------------------------------------------------------
 static lv_obj_t *mList; static uint32_t mRev = ~0u;
-static const char *mMap[MAX_MACROS * 2]; static char mNames[MAX_MACROS][28];
-static void bmStyle(lv_obj_t *m, const lv_font_t *f, int gap) {
-  lv_obj_remove_style_all(m); lv_obj_set_style_pad_gap(m, gap, 0);
-  lv_obj_set_style_bg_opa(m, LV_OPA_COVER, LV_PART_ITEMS); lv_obj_set_style_bg_color(m, C(CARD2), LV_PART_ITEMS); lv_obj_set_style_radius(m, 9, LV_PART_ITEMS);
-  lv_obj_set_style_text_font(m, f, LV_PART_ITEMS); lv_obj_set_style_text_color(m, C(TXT), LV_PART_ITEMS);
-  lv_obj_set_style_bg_color(m, C(ACCD), LV_PART_ITEMS | LV_STATE_PRESSED); lv_obj_set_style_text_color(m, C(ACC), LV_PART_ITEMS | LV_STATE_PRESSED);
+static const char *mMap[(MAX_MACROS + 1) / 2][3]; static char mNames[MAX_MACROS][28];
+static void bmStyle(lv_obj_t *m, const lv_font_t *f, int gap, uint32_t col, int r) {
+  bool n; lv_obj_remove_style_all(m); lv_style_t *s = shared(gap, &KG, n); if (n) lv_style_set_pad_gap(s, gap); lv_obj_add_style(m, s, 0);
+  lv_obj_add_style(m, boxStyle(col, r), LV_PART_ITEMS); lv_obj_add_style(m, textStyle(f, TXT), LV_PART_ITEMS);
+  for (auto st : {LV_STATE_PRESSED, LV_STATE_CHECKED}) {
+    uint32_t c = st == LV_STATE_PRESSED ? ACCD : ACC, t = st == LV_STATE_PRESSED ? ACC : 0x06281D; s = shared(3 + (st == LV_STATE_PRESSED), &KP, n);
+    if (n) { lv_style_set_bg_color(s, C(c)); lv_style_set_text_color(s, C(t)); } lv_obj_add_style(m, s, LV_PART_ITEMS | st);
+  }
 }
 static void macroCb(lv_event_t *e) {
   lv_obj_t *m = lv_event_get_target_obj(e); uint32_t i = lv_buttonmatrix_get_selected_button(m); if (i == LV_BUTTONMATRIX_BUTTON_NONE) return;
@@ -510,15 +512,14 @@ static void buildMacros(lv_obj_t *p) {
   lv_obj_add_flag(mList, LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(mList, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_scroll_dir(mList, LV_DIR_VER); lv_obj_set_scrollbar_mode(mList, LV_SCROLLBAR_MODE_ACTIVE);
 }
-static void updMacros() {                       // jedna mrizka misto desitek tlacitek: setri RAM
-  if (mRev == S.macRev) return; mRev = S.macRev; lv_obj_clean(mList); int n = S.mac ? S.mac->n : 0, k = 0;
+static void updMacros() {                       // jeden prvek na radek: cela mrizka v jednom prvku se pri posouvani pocita cela a sekala se
+  if (mRev == S.macRev) return; mRev = S.macRev; lv_obj_clean(mList); int n = S.mac ? S.mac->n : 0;
   if (!n) { lv_obj_t *l = label(mList, &f14, MUT, L("Žádná makra", "No macros")); lv_obj_center(l); return; }
-  for (int i = 0; i < n; i++) { snprintf(mNames[i], sizeof mNames[i], "%s", S.mac->name[i]); mMap[k++] = mNames[i]; if (i & 1 && i < n - 1) mMap[k++] = "\n"; }
-  mMap[k] = "";
-  lv_obj_t *m = lv_buttonmatrix_create(mList); bmStyle(m, &f14, GAP); lv_buttonmatrix_set_map(m, mMap); int rows = (n + 1) / 2;
-  lv_obj_set_pos(m, 0, 0); lv_obj_set_size(m, CW, rows * 56 - GAP); lv_obj_set_style_bg_color(m, C(CARD), LV_PART_ITEMS); lv_obj_set_style_radius(m, R, LV_PART_ITEMS);
-  lv_buttonmatrix_set_button_ctrl_all(m, (lv_buttonmatrix_ctrl_t)(LV_BUTTONMATRIX_CTRL_CLICK_TRIG | LV_BUTTONMATRIX_CTRL_NO_REPEAT));
-  lv_obj_add_flag(m, LV_OBJ_FLAG_SCROLL_CHAIN_VER); lv_obj_add_event_cb(m, macroCb, LV_EVENT_VALUE_CHANGED, nullptr);
+  for (int i = 0; i < n; i += 2) {
+    const char **q = mMap[i / 2]; int k = 0; for (int j = i; j < n && j < i + 2; j++) { snprintf(mNames[j], sizeof mNames[j], "%s", S.mac->name[j]); q[k++] = mNames[j]; } q[k] = "";
+    lv_obj_t *m = lv_buttonmatrix_create(mList); bmStyle(m, &f14, GAP, CARD, R); lv_obj_set_pos(m, 0, i / 2 * 56); lv_obj_set_size(m, k == 2 ? CW : (CW - GAP) / 2, 56 - GAP); lv_buttonmatrix_set_map(m, q);
+    lv_buttonmatrix_set_button_ctrl_all(m, (lv_buttonmatrix_ctrl_t)(LV_BUTTONMATRIX_CTRL_CLICK_TRIG | LV_BUTTONMATRIX_CTRL_NO_REPEAT)); lv_obj_add_event_cb(m, macroCb, LV_EVENT_VALUE_CHANGED, nullptr);
+  }
 }
 
 // ---- klavesnice --------------------------------------------------------------------------------
@@ -558,8 +559,7 @@ static void kbOpen(const char *title, const char *init, int mx, bool pass, KbDon
   lv_obj_t *f = box(kbo, 10, 48, W - 20, 44, CARD, 10); kbTx = label(f, &f16, TXT); lv_obj_set_pos(kbTx, 14, 12);
   if (pass) kbEye = ibtn(f, W - 76, 0, 56, 44, CARD, MUT, I_EYE, nullptr, [](lv_event_t *) { kbHide = !kbHide; setText(kbEye.ic, kbHide ? I_EYE : I_EYEOFF); kbShow(); });
   static lv_font_t kf; kf = f16; kf.fallback = &ic18;
-  kbM = lv_buttonmatrix_create(kbo); bmStyle(kbM, &kf, 5); lv_obj_set_pos(kbM, 5, 99); lv_obj_set_size(kbM, W - 10, H - 104); kbMap();
-  lv_obj_set_style_bg_color(kbM, C(ACC), LV_PART_ITEMS | LV_STATE_CHECKED); lv_obj_set_style_text_color(kbM, C(0x06281D), LV_PART_ITEMS | LV_STATE_CHECKED);
+  kbM = lv_buttonmatrix_create(kbo); bmStyle(kbM, &kf, 5, CARD2, 9); lv_obj_set_pos(kbM, 5, 99); lv_obj_set_size(kbM, W - 10, H - 104); kbMap();
   lv_obj_add_event_cb(kbM, kbCb, LV_EVENT_VALUE_CHANGED, nullptr); kbShow();
 }
 

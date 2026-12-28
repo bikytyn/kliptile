@@ -18,6 +18,8 @@ All parts are already in printing position and need no supports.
 
 **Assembly:** screw the hinge to the body first, then put in the board and close the front. Fix the arm to the frame before you attach the hinge.
 
+![Exploded view with numbered parts, screws and assembly steps](../docs/exploded.png)
+
 Before a tall print, raise the Z axis by hand and check that the filament tube and cables do not touch the display.
 
 `kliptile_case_v3.sc` is the parametric source for SolidCraft.

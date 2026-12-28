@@ -105,6 +105,10 @@ static void prefsTick() {
   if (rotNow != prefs.rot) { rotNow = prefs.rot; lcd.waitDMA(); lcd.setRotation(rotNow ? 3 : 1); lv_obj_invalidate(lv_screen_active()); lv_indev_wait_release(lv_indev_get_next(nullptr)); }
   if (savePend && millis() - saveT > 1500) { savePend = false; cfg_save(); net_tz(); }
 }
+static lv_obj_t *scrollable(lv_obj_t *o) {      // viditelny seznam, ktery jde posouvat
+  if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return nullptr; if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_bottom(o) > 20) return o;
+  for (int i = lv_obj_get_child_count(o) - 1; i >= 0; i--) if (lv_obj_t *r = scrollable(lv_obj_get_child(o, i))) return r; return nullptr;
+}
 static void serialCmd(char *s) {
   if (!strcmp(s, "shot")) { if (cfg.usb) { netPause = true; delay(400); } lv_obj_invalidate(lv_screen_active()); shotOn = true; lv_refr_now(nullptr); shotOn = false; Serial.write("DONE", 4); netPause = false; }
   else if (!strncmp(s, "tap ", 4)) { tapMs = 90; sscanf(s + 4, "%d %d %d", &tapX, &tapY, &tapMs); tapT = millis(); }
@@ -112,6 +116,11 @@ static void serialCmd(char *s) {
     uint32_t t = micros(); for (int i = 0; i < 20; i++) { lv_obj_invalidate(lv_screen_active()); lv_refr_now(nullptr); } lcd.waitDMA(); uint32_t f = (micros() - t) / 20;
     Serial.printf("cela obrazovka: %u us = %.1f sn/s\n", f, 1e6 / f);
     for (int p = 0; p < 6; p++) { t = micros(); ui_show(p); lv_refr_now(nullptr); lcd.waitDMA(); Serial.printf("prepnuti na %d: %u ms\n", p, (micros() - t) / 1000); } ui_show(0);
+  }
+  else if (!strcmp(s, "scroll")) {               // rychlost posouvani seznamu na obrazovce
+    lv_obj_t *o = scrollable(lv_screen_active()); if (!o) return; uint32_t t = micros(), mx = 0; int n = 0;
+    for (; n < 40 && lv_obj_get_scroll_bottom(o) > 0; n++) { uint32_t a = micros(); lv_obj_scroll_by(o, 0, -8, LV_ANIM_OFF); lv_refr_now(nullptr); mx = max(mx, (uint32_t)micros() - a); }
+    lcd.waitDMA(); t = (micros() - t) / max(n, 1); Serial.printf("posun: %u us na snimek = %.1f sn/s, nejhorsi %u us (%d)\n", t, 1e6 / t, mx, n); lv_obj_scroll_to_y(o, 0, LV_ANIM_OFF);
   }
   else if (!strcmp(s, "stat")) { State q; net_get(q); Serial.printf("wifi %d rssi %d ip %s link %d ps %d file %s pr %.3f noz %.1f bed %.1f files %d thumb %d zasobnik %u heap %u min %u blok %u rot %d inv %d\n", WiFi.status(), WiFi.RSSI(), WiFi.localIP().toString().c_str(), q.link, q.ps, q.file, q.progress, q.noz, q.bed, q.nfiles, thumbState, uxTaskGetStackHighWaterMark(nullptr), ESP.getFreeHeap(), ESP.getMinFreeHeap(), ESP.getMaxAllocHeap(), prefs.rot, cfg.inv); }
   else if (!strncmp(s, "wifi ", 5)) { char *p = strchr(s + 5, '|'); if (p) { *p++ = 0; strlcpy(cfg.ssid, s + 5, 33); strlcpy(cfg.pass, p, 65); cfg_save(); ESP.restart(); } }
