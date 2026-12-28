@@ -315,7 +315,9 @@ static void pollTask(void *) {
 static void cmdTask(void *) {
   Cmd m; char g[200];
   for (;;) {
-    xQueueReceive(q, &m, portMAX_DELAY); g[0] = 0; String path; const char *ok = nullptr;
+    xQueueReceive(q, &m, portMAX_DELAY);
+    if (m.a == ACT_SET_NOZ || m.a == ACT_SET_BED || m.a == ACT_SPEED || m.a == ACT_FLOW || m.a == ACT_FAN) { static Cmd nx; while (xQueuePeek(q, &nx, 0) && nx.a == m.a) xQueueReceive(q, &m, 0); }   // rychle klepani: staci poslat posledni hodnotu
+    g[0] = 0; String path; const char *ok = nullptr;
     LOCK; bool act = st.ps == PS_PRINTING || st.ps == PS_PAUSED; UNLOCK;
     static const char *J = "SAVE_GCODE_STATE NAME=_displej\nG91\nG1 %c%.2f F%d\nRESTORE_GCODE_STATE NAME=_displej";
     switch (m.a) {

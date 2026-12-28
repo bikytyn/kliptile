@@ -77,6 +77,29 @@ Prefs prefs;
 static const int NP = 6, NSTEP = 52, NSEL = 44;   // zalozky
 static bool first = true;
 
+// ---- okamzita odezva --------------------------------------------------------
+// Nastavena hodnota se ukaze hned po klepnuti; dokud ji tiskarna nepotvrdi (nejdele 4 s), stare hodnoty ze site ji neprepisou.
+static struct { float v; uint32_t t; bool on; } hold[6]; static void holdShow();
+static float hGet(const State &s, int i) { return i == 0 ? s.nozT : i == 1 ? s.bedT : i == 2 ? s.speed : i == 3 ? s.flow : i == 4 ? s.fan * 100 : s.zofs; }
+static void hPut(int i, float v) { if (i == 0) S.nozT = v; else if (i == 1) S.bedT = v; else if (i == 2) S.speed = lroundf(v); else if (i == 3) S.flow = lroundf(v); else if (i == 4) S.fan = v / 100; else S.zofs = v; }
+static void hSet(int i, float v) { hold[i] = {v, lv_tick_get(), true}; hPut(i, v); }
+static void holdApply(const State &s) {
+  for (int i = 0; i < 6; i++) if (hold[i].on) {
+    uint32_t age = lv_tick_elaps(hold[i].t); bool ok = fabsf(hGet(s, i) - hold[i].v) < (i == 5 ? .002f : .6f);
+    if (s.link != LINK_OK || age > 4000 || (ok && age > 1000)) hold[i].on = false; else hPut(i, hold[i].v);
+  }
+}
+static void act(Act a, float v = 0) {
+  bool pr = S.ps == PS_PRINTING || S.ps == PS_PAUSED;
+  if (S.link == LINK_OK) {
+    if (a == ACT_SET_NOZ) hSet(0, v); else if (a == ACT_SET_BED) hSet(1, v); else if (a == ACT_SPEED) hSet(2, v); else if (a == ACT_FLOW) hSet(3, v); else if (a == ACT_FAN) hSet(4, v);
+    else if (a == ACT_ZOFS) hSet(5, S.zofs + v);
+    else if (!pr && a == ACT_COOLDOWN) { hSet(0, 0); hSet(1, 0); }
+    else if (!pr && (a == ACT_PREHEAT_PLA || a == ACT_PREHEAT_PETG)) { hSet(0, a == ACT_PREHEAT_PLA ? 220 : 240); hSet(1, a == ACT_PREHEAT_PLA ? 60 : 70); }
+  }
+  app_action(a, v); holdShow();
+}
+
 // ---- stavebni prvky ---------------------------------------------------------
 // Styly jsou sdilene: kazdy prvek s vlastni kopii stal na desce desitky kB RAM.
 static const char KP = 0, KG = 0; struct Sty { uint32_t key; const void *f; lv_style_t st; Sty *next; };
@@ -240,12 +263,12 @@ static struct {
 static void homeA(lv_event_t *) {
   if (S.ps == PS_PRINTING) app_action(ACT_PAUSE);
   else if (S.ps == PS_PAUSED) app_action(ACT_RESUME);
-  else app_action(ACT_PREHEAT_PLA);
+  else act(ACT_PREHEAT_PLA);
 }
 static void homeB(lv_event_t *) {
   if (active()) confirm(L("Zrušit tisk?", "Cancel print?"), L("Tisk se zastaví a nepůjde v něm pokračovat.", "The print will stop and cannot be resumed."), L("Zrušit tisk", "Cancel print"), true, ACT_CANCEL);
-  else if (S.nozT > 0 || S.bedT > 0) app_action(ACT_COOLDOWN);
-  else app_action(ACT_PREHEAT_PETG);
+  else if (S.nozT > 0 || S.bedT > 0) act(ACT_COOLDOWN);
+  else act(ACT_PREHEAT_PETG);
 }
 static void againCb(lv_event_t *) {
   char b[100], m[200]; pretty(b, sizeof b, S.file); snprintf(m, sizeof m, L("%s\nJe podložka prázdná a čistá?", "%s\nIs the bed empty and clean?"), b);
@@ -356,10 +379,10 @@ static void jogCb(lv_event_t *e) {
 }
 static void homeAxCb(lv_event_t *) { app_action(ACT_HOME); }
 static void extCb(lv_event_t *e) { app_action(ACT_EXTRUDE, (float)(intptr_t)lv_event_get_user_data(e)); }
-static void zofsCb(lv_event_t *e) { app_action(ACT_ZOFS, (intptr_t)lv_event_get_user_data(e) * 0.02f); }
-static void spdCb(lv_event_t *e) { int v = S.speed + 10 * (int)(intptr_t)lv_event_get_user_data(e); app_action(ACT_SPEED, LV_CLAMP(50, v, 150)); }
-static void flowCb(lv_event_t *e) { int v = S.flow + (int)(intptr_t)lv_event_get_user_data(e); app_action(ACT_FLOW, LV_CLAMP(75, v, 125)); }
-static void fanCb(lv_event_t *e) { int v = (int)lroundf(S.fan * 100) + 10 * (int)(intptr_t)lv_event_get_user_data(e); app_action(ACT_FAN, LV_CLAMP(0, v, 100)); }
+static void zofsCb(lv_event_t *e) { act(ACT_ZOFS, (intptr_t)lv_event_get_user_data(e) * 0.02f); }
+static void spdCb(lv_event_t *e) { int v = S.speed + 10 * (int)(intptr_t)lv_event_get_user_data(e); act(ACT_SPEED, LV_CLAMP(50, v, 150)); }
+static void flowCb(lv_event_t *e) { int v = S.flow + (int)(intptr_t)lv_event_get_user_data(e); act(ACT_FLOW, LV_CLAMP(75, v, 125)); }
+static void fanCb(lv_event_t *e) { int v = (int)lroundf(S.fan * 100) + 10 * (int)(intptr_t)lv_event_get_user_data(e); act(ACT_FAN, LV_CLAMP(0, v, 100)); }
 static lv_obj_t *tuneRow(lv_obj_t *p, int i, const char *t, const char *hint, lv_event_cb_t cb) {
   int h = (CH - 3 * GAP) / 4; lv_obj_t *c = box(p, 0, i * (h + GAP), CW, h, CARD, 14);
   lv_obj_t *l = label(c, &f16, TXT, t); lv_obj_set_pos(l, 16, h / 2 - 20);
@@ -420,9 +443,9 @@ static void tStep(lv_event_t *e) {
   int d = (int)(intptr_t)lv_event_get_user_data(e); bool bed = d & 1; int s = d & 2 ? 5 : -5;
   int v = (int)lroundf(bed ? S.bedT : S.nozT) + s; if (v == 5) v = bed ? 50 : 200; if (v < (bed ? 30 : 150) && s < 0) v = 0;
   if (active() && !bed && v < 170) { ui_toast(L("Za tisku nejde trysku vypnout", "Can't turn the nozzle off while printing"), true); return; }
-  app_action(bed ? ACT_SET_BED : ACT_SET_NOZ, LV_CLAMP(0, v, bed ? 100 : 250));
+  act(bed ? ACT_SET_BED : ACT_SET_NOZ, LV_CLAMP(0, v, bed ? 100 : 250));
 }
-static void preset(lv_event_t *e) { app_action((Act)(intptr_t)lv_event_get_user_data(e)); }
+static void preset(lv_event_t *e) { act((Act)(intptr_t)lv_event_get_user_data(e)); }
 static void buildTemps(lv_obj_t *p) {
   int w = (CW - GAP) / 2, h = CH - 62 - GAP;
   for (int i = 0; i < 2; i++) {
@@ -783,6 +806,8 @@ static void pageBuild(int p) {
 void ui_trim() { for (int i = 1; i < NP; i++) if (i != cur && built[i]) { built[i] = false; if (i == 5) setSub = -1; lv_obj_clean(pages[i]); } }
 bool ui_prebuild() { if (ov) return false; for (int i = 1; i < NP; i++) if (!built[i]) { pageBuild(i); return true; } return false; }
 
+static void holdShow() { updHome(); pageUpd(cur); }
+
 // ---- verejne ------------------------------------------------------------------------------------------
 void ui_init() {
   lv_obj_t *scr = lv_screen_active();
@@ -800,7 +825,7 @@ static void uiRebuild(void *) {                 // zmena jazyka: cele UI znovu
   ui_init(); if (curThumb) ui_set_thumb(curThumb); ui_update(S); if (p) ui_show(p);
 }
 void ui_update(const State &s) {
-  bool wasAct = active(); S = s;
+  bool wasAct = active(); S = s; holdApply(s);
   if (!lv_obj_has_flag(modal, LV_OBJ_FLAG_HIDDEN)) {      // okno uz nedava smysl
     if (S.link != LINK_OK || (mAct == ACT_CANCEL && !active()) || (mAct == ACT_START && active())) lv_obj_add_flag(modal, LV_OBJ_FLAG_HIDDEN);
   }
