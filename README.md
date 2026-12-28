@@ -81,12 +81,9 @@ WantedBy=multi-user.target
 
 [`case/`](case/) holds a printable case with a tilting hinge for the top frame of an Ender-3 V2. **It is a prototype**: the fit has not been confirmed yet. See [case/README.md](case/README.md) before you print it.
 
-<details>
-<summary>Exploded view, parts list and assembly</summary>
+### Exploded view
 
 ![Exploded view of the case with numbered parts, screws and assembly steps](docs/exploded.png)
-
-</details>
 
 ## Good to know
 
@@ -104,6 +101,10 @@ Code comments are mostly in Czech.
 ## Credits
 
 Made by [bikytyn](https://github.com/bikytyn) and Claude (Anthropic). Built on [LVGL](https://lvgl.io), [LovyanGFX](https://github.com/lovyan03/LovyanGFX) and [ArduinoJson](https://arduinojson.org). The text font is [Inter](https://rsms.me/inter/) (SIL OFL 1.1) and the icons are [Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache 2.0). Their license texts are in [`licenses/`](licenses/).
+
+## License
+
+[MIT](LICENSE). The fonts and icons keep their own licenses, see [`licenses/`](licenses/).
 
 ---
 
