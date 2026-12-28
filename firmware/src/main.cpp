@@ -180,7 +180,8 @@ void loop() {
   static uint8_t *tmp = nullptr; static constexpr size_t TB = 480 * 4 * 2;
   if (wantMem == 1) {            // pujc velky buffer dekoderu, kresli se zatim pres maly
     if (!tmp) {                  // kdyz neni dost souvisle pameti, staci i jediny radek; nikdy tu necekat, jinak zamrzne obrazovka
-      ui_trim(); size_t b = TB; while (b >= 960 && !(tmp = (uint8_t *)heap_caps_malloc(b * 2, MALLOC_CAP_DMA))) b /= 2;
+      ui_trim(); size_t b = TB;
+      for (; b >= 960; b /= 2) { tmp = (uint8_t *)heap_caps_malloc(b * 2, MALLOC_CAP_DMA); if (tmp && (b == 960 || ESP.getMaxAllocHeap() >= 12500)) break; free(tmp); tmp = nullptr; }   // dekoder potrebuje 11 kB v kuse
       if (tmp) { lcd.waitDMA(); lv_display_set_buffers(lv_display_get_default(), tmp, tmp + b, b, LV_DISPLAY_RENDER_MODE_PARTIAL); }
     }
     if (tmp) wantMem = 2;        // jinak to zkusi pristi pruchod smyckou
