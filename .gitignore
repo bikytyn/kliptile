@@ -1,0 +1,19 @@
+# Only the public parts of the project are tracked, everything else in this folder is private work.
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/licenses/
+!/docs/
+!/case/
+!/firmware/
+!/sim/
+.pio/
+.vscode/
+node_modules/
+__pycache__/
+/firmware/shots/
+/firmware/tools/ttf/
+/sim/lvgl/
+/sim/build/
+/sim/out-*/
