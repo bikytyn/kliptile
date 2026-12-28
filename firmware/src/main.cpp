@@ -155,7 +155,8 @@ static void serialCmd(char *s) {
 }
 SET_LOOP_TASK_STACK_SIZE(14 * 1024);
 void setup() {
-  cfg_load(); Serial.setTxBufferSize(1024); if (cfg.usb) Serial.setRxBufferSize(4096); Serial.begin(460800); Serial.println("\nKlipTile " KT_VERSION);
+  cfg_load(); Serial.setTxBufferSize(1024); if (cfg.usb) Serial.setRxBufferSize(4096); Serial.begin(cfg.usb ? 115200 : 460800);   // pri vyssi rychlosti CH340 na Raspberry ztraci bajty
+  Serial.println("\nKlipTile " KT_VERSION);
   pinMode(21, INPUT_PULLUP); lcd.configure(cfg.inv); lcd.init(); lcd.setRotation(prefs.rot ? 3 : 1); rotNow = prefs.rot; lcd.setBrightness(0); lcd.fillScreen(0x0D1012U); lcd.startWrite();
   lv_init(); lv_tick_set_cb([]() -> uint32_t { return millis(); });
   lv_display_t *d = lv_display_create(480, 320); lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565); lv_display_set_flush_cb(d, flush);

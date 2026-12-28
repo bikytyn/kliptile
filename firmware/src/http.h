@@ -4,7 +4,7 @@
 #include <WiFi.h>
 
 struct UsbCh : public Stream {
-  volatile uint8_t seq = 0; volatile int status = 0; volatile uint32_t len = 0, got = 0; volatile uint16_t n = 0, pos = 0; uint8_t *buf = nullptr; char id = '0';
+  volatile uint8_t seq = 99, next = 1; volatile bool heard = false; volatile int status = 0; volatile uint32_t len = 0, got = 0; volatile uint16_t n = 0, pos = 0; uint8_t *buf = nullptr; char id = '0';
   int take(uint8_t *b, size_t k);          // >0 bytes, 0 = nothing yet, -1 = end of body
   int available() override { return n - pos; }
   int read() override { uint8_t b; return take(&b, 1) > 0 ? b : -1; }

@@ -4,7 +4,7 @@ import serial,sys,time,struct,os
 from serial.tools import list_ports
 sys.stdout.reconfigure(encoding='utf8')
 port=os.environ.get('PORT') or (lambda p: p[0].device if len(p)==1 else sys.exit('Set PORT, found: '+', '.join(x.device for x in p)))([x for x in list_ports.comports() if x.vid])
-s=serial.Serial(); s.port=port; s.baudrate=460800; s.timeout=.2; s.dtr=False; s.rts=False; s.open()
+s=serial.Serial(); s.port=port; s.baudrate=int(os.environ.get("BAUD",460800)); s.timeout=.2; s.dtr=False; s.rts=False; s.open()
 def rd(t):
   e=time.time()+t; b=b''
   while time.time()<e: b+=s.read(4096)
