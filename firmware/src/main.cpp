@@ -24,7 +24,10 @@ static constexpr size_t BUF = 480 * LINES * 2;
 static volatile bool shotOn = false; static int tapX = -1, tapY, tapMs = 90; static uint32_t tapT; static uint32_t lastTouch; static bool dim = false, swallow = false;
 static uint32_t px = 0, touchN = 0, touchLog = 0, int0 = 0;
 
+extern uint32_t memMiss, memHit; void mem_render(bool r);
+static int swX = 264; static uint32_t frT = 0, frN = 0, frMax = 0, frSum = 0, frBig = 0, swT = 0;   // mereni plynulosti
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *p) {
+  if (lv_display_flush_is_last(d) && swT) { uint32_t n = micros(), g = n - frT; if (frT && g < 300000) { frN++; frSum += g; frMax = max(frMax, g); if (g > 60000) frBig++; } frT = n; }
   int w = lv_area_get_width(a), h = lv_area_get_height(a); px += w * h;
   if (shotOn) { uint16_t hd[4] = {(uint16_t)a->x1, (uint16_t)a->y1, (uint16_t)w, (uint16_t)h}; Serial.write("AREA", 4); Serial.write((uint8_t *)hd, 8); Serial.write(p, w * h * 2); }
   lv_draw_sw_rgb565_swap(p, w * h);
@@ -34,6 +37,10 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *p) {
 static void sndClick();
 static void touchRead(lv_indev_t *, lv_indev_data_t *o) {
   static uint32_t t0; static int32_t x, y; static bool dn = false;
+  if (swT) {                                     // umely tah prstem nahoru: 0,4 s tah, pak dojezd
+    uint32_t e = millis() - swT; o->point.x = swX; o->point.y = 290 - min(e, (uint32_t)400) * 230 / 400; o->state = e < 400 ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED; lastTouch = millis();
+    if (e > 1200) { swT = 0; Serial.printf("tah: %u snimku, prumer %u us, nejdelsi mezera %u us, nad 60 ms %u\n", frN, frN ? frSum / frN : 0, frMax, frBig); } return;
+  }
   if (tapX >= 0) { o->point.x = tapX; o->point.y = tapY; bool on = millis() - tapT < (uint32_t)tapMs; o->state = on ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED; if (!on) tapX = -1; lastTouch = millis(); return; }
   if (millis() - t0 >= 12) { t0 = millis(); bool was = dn; dn = lcd.getTouch(&x, &y); if (dn && !was) sndClick(); if (!digitalRead(21)) int0++; if (dn && !was) { touchN++; if (millis() < touchLog) Serial.printf("dotyk %d %d\n", (int)x, (int)y); } }
   if (dn) { if (dim) swallow = true; lastTouch = millis(); } else swallow = false;
@@ -122,7 +129,8 @@ static void serialCmd(char *s) {
     for (; n < 40 && lv_obj_get_scroll_bottom(o) > 0; n++) { uint32_t a = micros(); lv_obj_scroll_by(o, 0, -8, LV_ANIM_OFF); lv_refr_now(nullptr); mx = max(mx, (uint32_t)micros() - a); }
     lcd.waitDMA(); t = (micros() - t) / max(n, 1); Serial.printf("posun: %u us na snimek = %.1f sn/s, nejhorsi %u us (%d)\n", t, 1e6 / t, mx, n); lv_obj_scroll_to_y(o, 0, LV_ANIM_OFF);
   }
-  else if (!strcmp(s, "stat")) { State q; net_get(q); Serial.printf("wifi %d rssi %d ip %s link %d ps %d file %s pr %.3f noz %.1f bed %.1f files %d thumb %d zasobnik %u heap %u min %u blok %u rot %d inv %d\n", WiFi.status(), WiFi.RSSI(), WiFi.localIP().toString().c_str(), q.link, q.ps, q.file, q.progress, q.noz, q.bed, q.nfiles, thumbState, uxTaskGetStackHighWaterMark(nullptr), ESP.getFreeHeap(), ESP.getMinFreeHeap(), ESP.getMaxAllocHeap(), prefs.rot, cfg.inv); }
+  else if (!strncmp(s, "swipe", 5)) { swX = s[5] ? atoi(s + 5) : 264; frT = frN = frSum = frMax = frBig = 0; swT = millis(); }   // umely tah na dane pozici x
+  else if (!strcmp(s, "stat")) { State q; net_get(q); Serial.printf("wifi %d rssi %d ip %s link %d ps %d file %s pr %.3f noz %.1f bed %.1f files %d thumb %d zasobnik %u heap %u min %u blok %u rot %d inv %d zasoba %u/%u\n", WiFi.status(), WiFi.RSSI(), WiFi.localIP().toString().c_str(), q.link, q.ps, q.file, q.progress, q.noz, q.bed, q.nfiles, thumbState, uxTaskGetStackHighWaterMark(nullptr), ESP.getFreeHeap(), ESP.getMinFreeHeap(), ESP.getMaxAllocHeap(), prefs.rot, cfg.inv, memHit, memMiss); }
   else if (!strncmp(s, "wifi ", 5)) { char *p = strchr(s + 5, '|'); if (p) { *p++ = 0; strlcpy(cfg.ssid, s + 5, 33); strlcpy(cfg.pass, p, 65); cfg_save(); ESP.restart(); } }
   else if (!strncmp(s, "host ", 5)) { PrinterCfg p = cfg.prn[cfg.act]; if (app_host(p, s + 5)) app_printer_set(cfg.act, p); }
   else if (!strncmp(s, "name ", 5)) { PrinterCfg p = cfg.prn[cfg.act]; strlcpy(p.name, s + 5, sizeof p.name); app_printer_set(cfg.act, p); }
@@ -148,6 +156,7 @@ void setup() {
   pinMode(21, INPUT_PULLUP); lcd.configure(cfg.inv); lcd.init(); lcd.setRotation(prefs.rot ? 3 : 1); rotNow = prefs.rot; lcd.setBrightness(0); lcd.fillScreen(0x0D1012U); lcd.startWrite();
   lv_init(); lv_tick_set_cb([]() -> uint32_t { return millis(); });
   lv_display_t *d = lv_display_create(480, 320); lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565); lv_display_set_flush_cb(d, flush);
+  lv_display_add_event_cb(d, [](lv_event_t *) { mem_render(true); }, LV_EVENT_RENDER_START, nullptr); lv_display_add_event_cb(d, [](lv_event_t *) { mem_render(false); }, LV_EVENT_RENDER_READY, nullptr);
   bigBuf = (uint8_t *)heap_caps_malloc(32768, MALLOC_CAP_DMA);
   lv_display_set_buffers(d, bigBuf, bigBuf + 16384, BUF, LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_indev_t *in = lv_indev_create(); lv_indev_set_type(in, LV_INDEV_TYPE_POINTER); lv_indev_set_read_cb(in, touchRead);
@@ -159,10 +168,11 @@ void loop() {
   while (Serial.available()) { char c = Serial.read(); if (cfg.usb && usb_rx(c)) continue; if (c == '\n') { line[n] = 0; n = 0; serialCmd(line); } else if (c != '\r' && n < 127) line[n++] = c; }
   if (thumbState == 1) { ui_set_thumb(nullptr); lv_refr_now(nullptr); thumbState = 2; ths = 0; }
   if (thumbState == 3 && ths != 3) { ui_set_thumb(&thumbImg); ths = 3; } else if (thumbState == 0 && ths == 3) { ui_set_thumb(nullptr); ths = 0; }
-  if (millis() - tu > 200) {
+  bool moving = lv_indev_get_scroll_obj(lv_indev_get_next(nullptr)) || swT;      // behem posouvani se udaje obnovuji mene, at to necuka
+  if (millis() - tu > (moving ? 1500 : 200)) {
     tu = millis(); net_get(s); s.light = light; ui_update(s); char t[80]; bool e; if (net_toast(t, sizeof t, e)) { ui_toast(t, e); Serial.printf("hlaska: %s\n", t); }
   }
-  prefsTick(); lightTick(s); ledTick(s); sndTick(s); ota_tick();
+  prefsTick(); if (!moving) lightTick(s); ledTick(s); sndTick(s); ota_tick();
   static uint32_t pre = 0; static uint8_t *tmp = nullptr; static constexpr size_t TB = 480 * 4 * 2;
   if (wantMem == 1) {            // pujc velky buffer dekoderu, kresli se zatim pres maly
     if (!tmp) { ui_trim(); while (!(tmp = (uint8_t *)heap_caps_malloc(TB * 2, MALLOC_CAP_DMA))) delay(10); lcd.waitDMA(); lv_display_set_buffers(lv_display_get_default(), tmp, tmp + TB, TB, LV_DISPLAY_RENDER_MODE_PARTIAL); }

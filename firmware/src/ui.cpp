@@ -502,6 +502,7 @@ static void bmStyle(lv_obj_t *m, const lv_font_t *f, int gap, uint32_t col, int 
   }
 }
 static void macroCb(lv_event_t *e) {
+  if (lv_indev_get_scroll_obj(lv_indev_active())) return;      // pusteni prstu po posouvani neni stisk (radek jede pod prstem s nim)
   lv_obj_t *m = lv_event_get_target_obj(e); uint32_t i = lv_buttonmatrix_get_selected_button(m); if (i == LV_BUTTONMATRIX_BUTTON_NONE) return;
   const char *n = lv_buttonmatrix_get_button_text(m, i); if (!n || !*n || *n == ' ') return;
   char t[140]; snprintf(t, sizeof t, "%s\n%s", n, active() ? L("Pozor, právě se tiskne!", "Careful, a print is running!") : L("Makro může pohnout tiskárnou.", "The macro may move the printer."));
