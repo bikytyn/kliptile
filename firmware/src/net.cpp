@@ -1,5 +1,6 @@
 #include "net.h"
 #include "http.h"
+#include "progress.h"
 #include <Arduino.h>
 #include <Preferences.h>
 #include <ArduinoJson.h>
@@ -155,8 +156,9 @@ static bool loadThumb(const String &path) {
 
 // ---- cteni stavu ---------------------------------------------------------------------------
 static struct { String file, thumb; int tries = 0; uint32_t tryT = 0; float lh = 0, flh = 0, oh = 0; int est = 0; uint32_t b0 = 0, b1 = 0; } meta;
+static Progress prg;
 static void loadMeta(Http &h, const String &file) {
-  meta = {}; meta.file = file;
+  if (file != meta.file) prg.reset(); meta = {}; meta.file = file;
   uint32_t t = millis(); if (thumbState == 3) { thumbState = 1; while (thumbState == 1 && millis() - t < 1000) delay(10); }
   thumbState = 0; if (!file.length()) return;
   JsonDocument f, d; JsonObject r = f["result"].to<JsonObject>(); for (const char *k : {"layer_height", "first_layer_height", "object_height", "estimated_time", "gcode_start_byte", "gcode_end_byte"}) r[k] = true;
@@ -226,7 +228,7 @@ static bool klippyInfo(Http &h) {
 }
 static String hist, hstat; static int hel = 0;
 static void poll(Http &h, int &fails) {
-  static const char *Q = "/printer/objects/query?print_stats&webhooks&virtual_sdcard=progress,file_position&extruder=temperature,target,can_extrude&heater_bed=temperature,target&fan=speed&toolhead=homed_axes&gcode_move=speed_factor,extrude_factor,homing_origin,gcode_position";
+  static const char *Q = "/printer/objects/query?print_stats&webhooks&virtual_sdcard=progress,file_position&display_status=progress&extruder=temperature,target,can_extrude&heater_bed=temperature,target&fan=speed&toolhead=homed_axes&gcode_move=speed_factor,extrude_factor,homing_origin,gcode_position";
   JsonDocument d; int r = get(h, Q, d);
   if (r != 200) { if (++fails >= 2) klippyInfo(h); return; }
   fails = 0; JsonObject s = d["result"]["status"];
@@ -247,10 +249,8 @@ static void poll(Http &h, int &fails) {
   LOCK;
   st.link = LINK_OK; st.message[0] = 0; strlcpy(st.file, file.c_str(), sizeof st.file); st.elapsed = el; st.progress = pr;
   st.ps = !strcmp(ps, "printing") ? PS_PRINTING : !strcmp(ps, "paused") ? PS_PAUSED : !strcmp(ps, "complete") ? PS_COMPLETE : !strcmp(ps, "cancelled") ? PS_CANCELLED : !strcmp(ps, "error") ? PS_ERROR : PS_IDLE;
-  float rs = meta.est ? meta.est - el : -1, rf = pr > .02f ? el / pr - el : -1;
-  // Odhad ze sliceru je presnejsi nez podil prectenych bajtu (ten u konce hlasil 4 min misto 14); bajty az kdyz slicer dojde
-  float sf = max(.1f, s["gcode_move"]["speed_factor"] | 1.f); st.remaining = rs > 60 ? rs / sf : rf > 0 ? (meta.est ? min(rf, 600.f) : rf) : -1;
-  if (meta.est && st.remaining >= 0 && el > 0) st.progress = min(.99f, el / (el + (float)st.remaining));   // procenta podle casu, at sedi se zbyvajicim
+  float sd = s["virtual_sdcard"]["progress"] | 0.f; prg.update(el, meta.est, s["gcode_move"]["speed_factor"] | 1.f, pr, sd, s["display_status"]["progress"] | sd);
+  st.remaining = prg.remaining; if (el > 0) st.progress = prg.pct;
   st.noz = s["extruder"]["temperature"] | 0.f; st.nozT = s["extruder"]["target"] | 0.f; st.canExtrude = s["extruder"]["can_extrude"] | false;
   st.bed = s["heater_bed"]["temperature"] | 0.f; st.bedT = s["heater_bed"]["target"] | 0.f; st.fan = s["fan"]["speed"] | 0.f;
   const char *ax = s["toolhead"]["homed_axes"] | ""; st.homedXY = strchr(ax, 'x') && strchr(ax, 'y'); st.homedZ = strchr(ax, 'z');
